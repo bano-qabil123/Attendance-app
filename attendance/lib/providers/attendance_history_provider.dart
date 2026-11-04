@@ -124,13 +124,11 @@ class AttendanceHistoryProvider extends ChangeNotifier {
     return '${days[date.weekday - 1]}, ${months[date.month - 1]} ${date.day}';
   }
 
-  // Add this inside AttendanceHistoryProvider
   Future<bool> markAttendanceNow({
     required String userId,
     required bool isPresent,
     required String device,
   }) async {
-    // 1. Create the new record locally (The "Optimistic" part)
     final newRecord = AttendanceRecord(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       userId: userId,
@@ -139,13 +137,9 @@ class AttendanceHistoryProvider extends ChangeNotifier {
       device: device,
     );
 
-    // 2. Inject it at the TOP of the list so it shows first
     _records.insert(0, newRecord);
-
-    // 3. Tell the UI to rebuild instantly with the new stat counts and list
     notifyListeners();
 
-    // 4. Send it to the backend silently
     try {
       await _service.submitAttendance(
         userId: userId,
@@ -154,31 +148,27 @@ class AttendanceHistoryProvider extends ChangeNotifier {
       );
       return true;
     } catch (e) {
-      // If the internet fails, you would handle offline storage here.
-      // For now, if it fails, we remove the fake record and notify UI.
-
+      // Roll back optimistic UI: a local record is not proof of a saved check-in.
       _records.removeWhere((r) => r.id == newRecord.id);
-      _error = 'Failed to submit attendance. Connection lost.';
+      _error = e is StateError
+          ? e.message.toString()
+          : 'Failed to submit attendance. Check your connection and try again.';
       notifyListeners();
       return false;
     }
   }
 
-  // Inside AttendanceHistoryProvider class
-Future<void> addRecordOptimistically(AttendanceRecord record) async {
-  // 1. Insert at the beginning of the list (index 0)
-  _records.insert(0, record);
-  
-  // 2. Notify all listeners (like the HistoryScreen) to rebuild
-  notifyListeners();
-}
+  Future<void> addRecordOptimistically(AttendanceRecord record) async {
+    _records.insert(0, record);
+    notifyListeners();
+  }
 
   // ── Actions (UI calls these)
   Future<void> loadHistory(String userId, {bool force = false}) async {
     // Optimization: Don't reload if we already have data for THIS user, unless forced
-    if (_records.isNotEmpty && 
-        _records.every((r) => r.userId == userId) && 
-        !force && 
+    if (_records.isNotEmpty &&
+        _records.every((r) => r.userId == userId) &&
+        !force &&
         !_isLoading) {
       return;
     }
@@ -186,14 +176,16 @@ Future<void> addRecordOptimistically(AttendanceRecord record) async {
     _isLoading = true;
     _error = null;
     // Clear old records so they don't show briefly for the new user
-    _records = []; 
-    notifyListeners(); 
+    _records = [];
+    notifyListeners();
 
     try {
       final remoteRecords = await _service.getUserAttendance(userId);
       _records = remoteRecords;
     } catch (e) {
-      _error = 'Failed to load attendance. Try again.';
+      _error = e is StateError
+          ? e.message.toString()
+          : 'Failed to load attendance. Try again.';
     } finally {
       _isLoading = false;
       notifyListeners();

@@ -80,7 +80,9 @@ class AdminProvider extends ChangeNotifier {
         return EmployeeAttendance(employee: emp, latestRecord: latestRecord);
       }).toList();
     } catch (e) {
-      _error = 'Failed to load dashboard. Try again.';
+      _error = e is StateError
+          ? e.message.toString()
+          : 'Failed to load dashboard. Try again.';
     } finally {
       _isLoading = false;
       notifyListeners();
